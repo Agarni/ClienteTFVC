@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../tests/ClienteTFVC.Tests/ClienteTFVC.Tests.csproj" />
+  <Project Path="ClienteTFVC/ClienteTFVC.csproj" />
+</Solution>
