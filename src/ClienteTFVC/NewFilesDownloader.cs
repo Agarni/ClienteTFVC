@@ -121,7 +121,7 @@ internal sealed class NewFilesDownloader(SyncStateStore store)
                 throw new IOException("O arquivo de recuperação foi alterado. A recuperação automática foi interrompida.");
             if (!File.Exists(destination)) File.Move(backup, destination, false);
             else if (string.Equals(await HashFileAsync(destination), pending.NewHash, StringComparison.Ordinal))
-                state.Files[pending.Path] = new TrackedFile(pending.NewHash, pending.NewVersion);
+                state.Files[pending.Path] = new TrackedFile(pending.TrackedHash ?? pending.NewHash, pending.NewVersion);
             else throw new IOException("O arquivo local mudou após a interrupção. A recuperação automática foi interrompida.");
         }
         else if (!File.Exists(destination) || !string.Equals(await HashFileAsync(destination), pending.OldHash, StringComparison.Ordinal))

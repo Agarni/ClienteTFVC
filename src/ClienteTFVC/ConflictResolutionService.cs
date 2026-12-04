@@ -48,12 +48,14 @@ internal static class ConflictResolutionService
     }
 
     public static async Task ReplaceConfirmedAsync(SyncStateStore store, WorkspaceMapping mapping, string relativePath,
-        string confirmedHash, int remoteVersion, Func<Stream, CancellationToken, Task> download, CancellationToken token)
+        string confirmedHash, int remoteVersion, Func<Stream, CancellationToken, Task> download, CancellationToken token, string? trackedHash = null, TrackedFile? expectedPrevious = null)
     {
         if (remoteVersion <= 0) throw new ArgumentOutOfRangeException(nameof(remoteVersion));
         using var held = store.AcquireLock(mapping);
         var state = await store.LoadAsync(mapping, token) ?? new SyncState(1, mapping, 0, new(StringComparer.Ordinal));
         state = await NewFilesDownloader.RecoverAsync(store, state);
+        if (expectedPrevious is not null && (!state.Files.TryGetValue(relativePath, out var actualPrevious) || actualPrevious != expectedPrevious))
+            throw new IOException("O estado de sincronização mudou após a prévia; gere a prévia novamente.");
         var destination = SyncPreparation.GetSafePath(mapping.LocalPath, relativePath);
         SyncPreparation.RejectLinks(destination);
         if (!string.Equals(await FingerprintAsync(mapping, relativePath, token), confirmedHash, StringComparison.Ordinal))
@@ -74,7 +76,7 @@ internal static class ConflictResolutionService
             token.ThrowIfCancellationRequested();
             if (!string.Equals(await FingerprintAsync(mapping, relativePath, token), confirmedHash, StringComparison.Ordinal))
                 throw new IOException("O arquivo local mudou durante o download; nenhuma substituição foi realizada.");
-            state = state with { Pending = new PendingUpdate(relativePath, Path.GetFileName(temporary), Path.GetFileName(backup), confirmedHash, newHash, remoteVersion) };
+            state = state with { Pending = new PendingUpdate(relativePath, Path.GetFileName(temporary), Path.GetFileName(backup), confirmedHash, newHash, remoteVersion, trackedHash) };
             await store.SaveAsync(state, CancellationToken.None);
             SyncPreparation.RejectLinks(destination);
             File.Move(destination, backup, false);
@@ -91,7 +93,7 @@ internal static class ConflictResolutionService
                 }
             }
             File.Move(temporary, destination, false);
-            state.Files[relativePath] = new TrackedFile(newHash, remoteVersion);
+            state.Files[relativePath] = new TrackedFile(trackedHash ?? newHash, remoteVersion);
             state = state with { Pending = null };
             await store.SaveAsync(state, CancellationToken.None);
             File.Delete(backup);

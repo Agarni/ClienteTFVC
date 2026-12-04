@@ -12,6 +12,7 @@ internal sealed class PendingChangesWindow : Window
     private readonly ProjectInfo project;
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button merge = new() { Content = "Mesclar alterações…", IsEnabled = false };
     private readonly Button replace = new() { Content = "Usar versão do servidor…", IsEnabled = false };
     private readonly Button removeConflict = new() { Content = "Excluir conflito local…", IsEnabled = false };
     private readonly Button remove = new() { Content = "Excluir selecionados…", IsEnabled = false };
@@ -34,7 +35,7 @@ internal sealed class PendingChangesWindow : Window
         var selectDeletions = new Button { Content = "Selecionar exclusões" };
         var findRenames = new Button { Content = "Identificar renomeações" };
         selectDeletions.Click += (_, _) => { list.SelectedItems?.Clear(); foreach (var item in items.Where(x => x.Action.Kind == SyncActionKind.Delete)) list.SelectedItems?.Add(item); };
-        foreach (var button in new[] { findRenames, selectDeletions, replace, removeConflict, remove, close }) { button.Margin = new Thickness(4); buttons.Children.Add(button); }
+        foreach (var button in new[] { findRenames, selectDeletions, merge, replace, removeConflict, remove, close }) { button.Margin = new Thickness(4); buttons.Children.Add(button); }
         Add(layout, buttons, 4);
         list.SelectionChanged += (_, _) => UpdateButtons();
         close.Click += (_, _) => Close();
@@ -46,7 +47,7 @@ internal sealed class PendingChangesWindow : Window
             var confirm = new ConfirmDeletionWindow(selected.Select(x => x.Action.Path).ToList());
             if (!await confirm.ShowDialog<bool>(this)) return;
             deleting = true;
-            list.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
+            list.IsEnabled = merge.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
             var removed = new List<PendingItem>();
             var failures = new List<string>();
             try
@@ -80,7 +81,7 @@ internal sealed class PendingChangesWindow : Window
                 var confirm = new ConfirmReplacementWindow(selected.Action.Path, hash is null);
                 if (!await confirm.ShowDialog<bool>(this)) return;
                 deleting = true;
-                list.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
+                list.IsEnabled = merge.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
                 message.Text = "Consultando a versão atual e verificando o arquivo local…";
                 var version = await client.GetLatestChangesetAsync(project, CancellationToken.None);
                 var snapshot = await client.GetSnapshotAsync(project, mapping.ServerPath, version, CancellationToken.None);
@@ -97,6 +98,37 @@ internal sealed class PendingChangesWindow : Window
             catch (Exception ex) { message.Text = $"Operação interrompida: {ex.Message}"; }
             finally { deleting = false; list.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = true; UpdateButtons(); }
         };
+        merge.Click += async (_, _) =>
+        {
+            if (list.SelectedItems?.Count != 1 || list.SelectedItem is not PendingItem { Action.Kind: SyncActionKind.Conflict } selected) return;
+            deleting = true;
+            list.IsEnabled = merge.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
+            try
+            {
+                message.Text = "Preparando versões para mesclagem…";
+                var version = await client.GetLatestChangesetAsync(project, CancellationToken.None);
+                var snapshot = await client.GetSnapshotAsync(project, mapping.ServerPath, version, CancellationToken.None);
+                var inventory = SnapshotInventory.Create(mapping.ServerPath, snapshot);
+                if (!inventory.TryGetValue(selected.Action.Path, out var remote)) throw new InvalidOperationException("O arquivo não existe no servidor.");
+                var serverPath = mapping.ServerPath.TrimEnd('/') + "/" + selected.Action.Path;
+                var store = new SyncStateStore();
+                var preview = await MergePreparation.CreateAsync(store, mapping, selected.Action.Path, remote.Version,
+                    (revision, output, token) => client.DownloadItemAsync(project, serverPath, revision, output, token), CancellationToken.None);
+                var resultText = await new MergePreviewWindow(selected.Action.Path, preview).ShowDialog<string?>(this);
+                if (resultText is null) { message.Text = "Mesclagem cancelada; o arquivo local foi preservado."; return; }
+                message.Text = "Verificando novamente o servidor e o arquivo local…";
+                var latest = await client.GetLatestChangesetAsync(project, CancellationToken.None);
+                var current = SnapshotInventory.Create(mapping.ServerPath, await client.GetSnapshotAsync(project, mapping.ServerPath, latest, CancellationToken.None));
+                if (!current.TryGetValue(selected.Action.Path, out var latestFile) || latestFile.Version != preview.RemoteVersion)
+                    throw new IOException("A versão do servidor mudou após a prévia; gere uma nova mesclagem.");
+                var bytes = TextMerge.Encode(resultText, preview.LocalBom);
+                await ConflictResolutionService.ReplaceConfirmedAsync(store, mapping, selected.Action.Path, preview.LocalHash, preview.RemoteVersion,
+                    (output, token) => output.WriteAsync(bytes, token).AsTask(), CancellationToken.None, preview.RemoteHash, preview.Previous);
+                items.Remove(selected); Refresh(); message.Text = "Mesclagem aplicada. As alterações mescladas permanecem locais.";
+            }
+            catch (Exception ex) { message.Text = $"Não foi possível mesclar: {ex.Message}"; }
+            finally { deleting = false; list.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = true; UpdateButtons(); }
+        };
         removeConflict.Click += async (_, _) =>
         {
             if (list.SelectedItems?.Count != 1 || list.SelectedItem is not PendingItem { Action.Kind: SyncActionKind.Conflict } selected) return;
@@ -106,7 +138,7 @@ internal sealed class PendingChangesWindow : Window
                 var confirm = new ConfirmDeletionWindow([selected.Action.Path], true);
                 if (!await confirm.ShowDialog<bool>(this)) return;
                 deleting = true;
-                list.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
+                list.IsEnabled = merge.IsEnabled = remove.IsEnabled = replace.IsEnabled = removeConflict.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = false;
                 message.Text = "Verificando o servidor e o arquivo local…";
                 await PendingDeletionService.DeleteConfirmedAsync(new SyncStateStore(), mapping, selected.Action.Path, async token =>
                 {
@@ -122,7 +154,7 @@ internal sealed class PendingChangesWindow : Window
         findRenames.Click += async (_, _) =>
         {
             deleting = true;
-            list.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = remove.IsEnabled = removeConflict.IsEnabled = replace.IsEnabled = close.IsEnabled = false;
+            list.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = merge.IsEnabled = remove.IsEnabled = removeConflict.IsEnabled = replace.IsEnabled = close.IsEnabled = false;
             try
             {
                 var store = new SyncStateStore();
@@ -145,6 +177,7 @@ internal sealed class PendingChangesWindow : Window
             finally { deleting = false; list.IsEnabled = findRenames.IsEnabled = selectDeletions.IsEnabled = close.IsEnabled = true; UpdateButtons(); }
         };
         Content = layout;
+        DialogAppearance.Apply(this, [list], [findRenames, selectDeletions, merge, replace, removeConflict, remove, close]);
     }
 
     private void UpdateButtons()
@@ -152,7 +185,7 @@ internal sealed class PendingChangesWindow : Window
         var selected = list.SelectedItems?.OfType<PendingItem>().ToList() ?? [];
         remove.IsEnabled = selected.Any(x => x.Action.Kind == SyncActionKind.Delete);
         replace.IsEnabled = selected.Count == 1 && selected[0].Action.Kind == SyncActionKind.Conflict;
-        removeConflict.IsEnabled = replace.IsEnabled;
+        removeConflict.IsEnabled = merge.IsEnabled = replace.IsEnabled;
     }
 
     private void Refresh() { list.ItemsSource = null; list.ItemsSource = items; }
@@ -176,11 +209,13 @@ internal sealed class ConfirmDeletionWindow : Window
         Title = "Confirmar exclusão"; Width = 600; Height = 400;
         var content = new StackPanel { Margin = new Thickness(24), Spacing = 16 };
         content.Children.Add(new TextBlock { Text = modified ? "Excluir o arquivo local modificado abaixo? Suas alterações serão perdidas. A exclusão só será realizada se ele continuar ausente no servidor." : $"Excluir {paths.Count} arquivo(s) local(is) abaixo? Eles serão removidos deste computador.", TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(new ListBox { ItemsSource = paths, Height = 210 });
+        var fileList = new ListBox { ItemsSource = paths, Height = 210 };
+        content.Children.Add(fileList);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         var cancel = new Button { Content = "Cancelar" }; var confirm = new Button { Content = "Excluir selecionados" };
         cancel.Click += (_, _) => Close(false); confirm.Click += (_, _) => Close(true);
         buttons.Children.Add(cancel); buttons.Children.Add(confirm); content.Children.Add(buttons); Content = content;
+        DialogAppearance.Apply(this, [fileList], [cancel, confirm]);
     }
 }
 
@@ -195,5 +230,6 @@ internal sealed class ConfirmReplacementWindow : Window
         var cancel = new Button { Content = "Cancelar" }; var confirm = new Button { Content = "Substituir arquivo" };
         cancel.Click += (_, _) => Close(false); confirm.Click += (_, _) => Close(true);
         buttons.Children.Add(cancel); buttons.Children.Add(confirm); content.Children.Add(buttons); Content = content;
+        DialogAppearance.Apply(this, [], [cancel, confirm]);
     }
 }

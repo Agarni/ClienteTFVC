@@ -4,7 +4,7 @@
 
 | Ambiente | Resultado | Limitações |
 | --- | --- | --- |
-| macOS arm64, .NET SDK 11.0.100 | Compilação Release e 45 verificações automatizadas locais | Não é uma validação visual ou de cofre; os novos fluxos precisam ser exercitados no servidor real. |
+| macOS arm64, .NET SDK 11.0.100 | Compilação e publicação Release e 49 verificações automatizadas locais | Publicação gerada, mas não executada; não é validação visual ou de cofre. Os novos fluxos precisam ser exercitados no servidor real. |
 | Windows | Não executado | Autenticação, cofre, caminhos, interface e sincronização precisam de teste real. |
 | Linux | Não executado | Autenticação, Secret Service, caminhos, interface e sincronização precisam de teste real. |
 

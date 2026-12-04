@@ -15,7 +15,8 @@ public sealed class MainWindow : Window
     private readonly TextBox username = new() { PlaceholderText = "DOMÍNIO\\usuário", IsVisible = false };
     private readonly TextBox token = new() { PlaceholderText = "Token de acesso pessoal (PAT)", PasswordChar = '●' };
     private readonly TextBox password = new() { PlaceholderText = "Senha", PasswordChar = '●', IsVisible = false };
-    private readonly Button connect = new() { Content = "Conectar e listar projetos" };
+    private readonly Button connect = new() { Content = "Conectar" };
+    private readonly Expander connectionExpander = new() { Header = "Conexão com o servidor", IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ListBox projects = new();
     private readonly ListBox branches = new();
     private readonly ListBox items = new();
@@ -38,53 +39,143 @@ public sealed class MainWindow : Window
     private readonly TextBlock status = new() { Text = "Informe a URL da coleção e um PAT com permissão de leitura.", TextWrapping = TextWrapping.Wrap };
     private DevOpsClient? client;
     private CancellationTokenSource? branchRequest;
+    private bool refreshingBranches;
 
     public MainWindow()
     {
         Title = "Cliente TFVC";
-        Width = 1200; Height = 760; MinWidth = 760; MinHeight = 500;
-        var root = new DockPanel();
-        var header = new Border { Background = new SolidColorBrush(Color.Parse("#17263D")), Padding = new Avalonia.Thickness(24, 18) };
-        var heading = new StackPanel { Spacing = 3 };
-        heading.Children.Add(new TextBlock { Text = "CLIENTE TFVC", FontSize = 12, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#83B8FF")) });
-        heading.Children.Add(new TextBlock { Text = "Seu espaço de trabalho", FontSize = 23, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
-        header.Child = heading; DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
-        var connectionFields = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("*,*"), RowSpacing = 8, ColumnSpacing = 8, Margin = new Avalonia.Thickness(0, 8) };
-        Add(connectionFields, url, 0, 0, 2);
-        Add(connectionFields, authentication, 1, 0, 2);
+        Width = 1280; Height = 820; MinWidth = 800; MinHeight = 560;
+        var ink = Brush("#1B2B42");
+        var muted = Brush("#687991");
+        var line = Brush("#E2E9F2");
+        var root = new DockPanel { Background = Brush("#F2F5FA") };
+
+        var header = new Border { Background = Brush("#14243B"), Padding = new Avalonia.Thickness(28, 19) };
+        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14 };
+        var mark = new Border { Width = 42, Height = 42, CornerRadius = new Avalonia.CornerRadius(12), Background = Brush("#3478E5"),
+            Child = new TextBlock { Text = "T", Foreground = Brushes.White, FontSize = 21, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var heading = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        heading.Children.Add(new TextBlock { Text = "Cliente TFVC", FontSize = 19, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White });
+        heading.Children.Add(new TextBlock { Text = "Azure DevOps  /  Controle de versão", FontSize = 12, Foreground = Brush("#AFC0D8") });
+        var themeIcon = new Avalonia.Controls.Shapes.Path { Width = 18, Height = 18, Stretch = Stretch.Uniform, Fill = Brushes.White };
+        var themeButton = new Button { Content = themeIcon, VerticalAlignment = VerticalAlignment.Center,
+            Background = Brush("#304967"), Padding = new Avalonia.Thickness(10), CornerRadius = new Avalonia.CornerRadius(10) };
+        Add(headerGrid, mark, 0, 0); Add(headerGrid, heading, 0, 1); Add(headerGrid, themeButton, 0, 2);
+        header.Child = headerGrid; DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
+
+        var connectionFields = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("2*,*"), RowSpacing = 8, ColumnSpacing = 8, Margin = new Avalonia.Thickness(0, 8, 0, 0) };
+        url.HorizontalAlignment = HorizontalAlignment.Stretch;
+        authentication.HorizontalAlignment = HorizontalAlignment.Stretch;
+        authentication.Padding = new Avalonia.Thickness(12, 8);
+        authentication.MinHeight = 40;
+        authentication.CornerRadius = new Avalonia.CornerRadius(8);
+        Avalonia.Automation.AutomationProperties.SetName(authentication, "Método de autenticação");
+        Add(connectionFields, url, 0, 0);
+        Add(connectionFields, authentication, 0, 1);
         var credentials = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,Auto"), ColumnSpacing = 8 };
         Add(credentials, token, 0, 0, 2); Add(credentials, username, 0, 0); Add(credentials, password, 0, 1); Add(credentials, connect, 0, 2);
-        Add(connectionFields, credentials, 2, 0, 2);
-        var connectionExpander = new Expander { Header = "Conexão com o servidor", IsExpanded = true, Content = connectionFields, Margin = new Avalonia.Thickness(24, 12, 24, 0) };
-        DockPanel.SetDock(connectionExpander, Dock.Top); root.Children.Add(connectionExpander);
+        connect.Background = Brush("#2869D8"); connect.Foreground = Brushes.White; connect.Padding = new Avalonia.Thickness(20, 8);
+        Add(connectionFields, credentials, 1, 0, 2);
+        connectionExpander.Content = connectionFields;
+        mappingOverview.Foreground = muted; mappingOverview.FontSize = 12;
+        var mappingsPanel = new Expander { Header = "Mapeamentos locais", IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new ScrollViewer { MaxHeight = 100, Margin = new Avalonia.Thickness(0, 8, 0, 0), Content = mappingOverview } };
+        var toolsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,2*"), ColumnSpacing = 12 };
+        Add(toolsGrid, connectionExpander, 0, 0); Add(toolsGrid, mappingsPanel, 0, 1);
+        var toolsCard = Card(toolsGrid, new Avalonia.Thickness(24, 14, 24, 0));
+        toolsCard.Padding = new Avalonia.Thickness(12);
+        DockPanel.SetDock(toolsCard, Dock.Top); root.Children.Add(toolsCard);
+
         var statusContent = new StackPanel { Spacing = 6 };
+        status.Foreground = muted; status.FontSize = 12;
         statusContent.Children.Add(downloadProgress); statusContent.Children.Add(status);
-        var statusBar = new Border { Padding = new Avalonia.Thickness(24, 10), BorderThickness = new Avalonia.Thickness(0, 1, 0, 0), BorderBrush = new SolidColorBrush(Color.Parse("#557D94B0")), Child = statusContent };
+        var statusBar = new Border { Background = Brushes.White, Padding = new Avalonia.Thickness(28, 12), BorderThickness = new Avalonia.Thickness(0, 1, 0, 0), BorderBrush = line, Child = statusContent };
         DockPanel.SetDock(statusBar, Dock.Bottom); root.Children.Add(statusBar);
-        var mappingsPanel = new Expander { Header = "Mapeamentos locais", IsExpanded = true, Margin = new Avalonia.Thickness(24, 8, 24, 0),
-            Content = new ScrollViewer { MaxHeight = 100, Content = mappingOverview } };
-        DockPanel.SetDock(mappingsPanel, Dock.Top); root.Children.Add(mappingsPanel);
-        var layout = new Grid { Margin = new Avalonia.Thickness(24, 16, 24, 20), ColumnDefinitions = new ColumnDefinitions("2*,5,3*,5,4*"), ColumnSpacing = 4 };
+
+        var layout = new Grid { Margin = new Avalonia.Thickness(24, 14, 24, 20), ColumnDefinitions = new ColumnDefinitions("2*,6,3*,6,4*"), ColumnSpacing = 4 };
         var projectPanel = new DockPanel { MinWidth = 100 };
         var branchPanel = new DockPanel { MinWidth = 120 };
-        var projectLabel = new TextBlock { Text = "PROJETOS", FontSize = 12, FontWeight = FontWeight.Bold, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
-        var branchLabel = new TextBlock { Text = "BRANCHES", FontSize = 12, FontWeight = FontWeight.Bold, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
+        branches.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<BranchEntry>((entry, _) =>
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+            var mark = new TextBlock { Text = "✓", Foreground = Brush("#24A05A"), FontWeight = FontWeight.Bold,
+                Width = 16, IsVisible = entry?.HasLocalFiles == true, VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(mark, "Há arquivos obtidos nesta branch");
+            var label = new TextBlock { Text = entry?.Branch.Path ?? "", VerticalAlignment = VerticalAlignment.Center };
+            Add(row, mark, 0, 0); Add(row, label, 0, 1);
+            Avalonia.Automation.AutomationProperties.SetName(row, entry is { HasLocalFiles: true }
+                ? $"{entry.Branch.Path}, há arquivos obtidos nesta branch" : entry?.Branch.Path ?? "");
+            return row;
+        });
+        var projectLabel = SectionTitle("Projetos", ink);
+        var branchLabel = SectionTitle("Branches", ink);
         DockPanel.SetDock(projectLabel, Dock.Top); DockPanel.SetDock(branchLabel, Dock.Top);
         projectPanel.Children.Add(projectLabel); projectPanel.Children.Add(projects);
         branchPanel.Children.Add(branchLabel); branchPanel.Children.Add(branches);
         var itemPanel = new DockPanel { MinWidth = 180 };
-        var itemHeader = new StackPanel { Spacing = 8, Margin = new Avalonia.Thickness(0, 0, 0, 10) };
-        itemHeader.Children.Add(new TextBlock { Text = "EXPLORADOR TFVC", FontSize = 12, FontWeight = FontWeight.Bold });
+        var itemHeader = new StackPanel { Spacing = 9, Margin = new Avalonia.Thickness(0, 0, 0, 14) };
+        var explorerLabel = SectionTitle("Explorador TFVC", ink, false);
+        itemHeader.Children.Add(explorerLabel);
+        currentPath.Foreground = muted; currentPath.FontSize = 12;
         itemHeader.Children.Add(currentPath);
         var actions = new WrapPanel(); actions.Children.Add(up); map.Margin = new Avalonia.Thickness(8, 0, 0, 0); actions.Children.Add(map); itemHeader.Children.Add(actions);
         DockPanel.SetDock(itemHeader, Dock.Top); itemPanel.Children.Add(itemHeader);
         var localPanelContent = new StackPanel { Spacing = 5 };
         localPanelContent.Children.Add(localOnlyLabel); localPanelContent.Children.Add(localOnlyStatus); localPanelContent.Children.Add(localOnly);
-        var localPanel = new Border { Background = new SolidColorBrush(Color.Parse("#FFF3D2")), Padding = new Avalonia.Thickness(10), Margin = new Avalonia.Thickness(0, 10, 0, 0), Child = localPanelContent };
+        var localPanel = new Border { Background = Brush("#FFF8E9"), BorderBrush = Brush("#F5E5BE"), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(10), Padding = new Avalonia.Thickness(12), Margin = new Avalonia.Thickness(0, 12, 0, 0), Child = localPanelContent };
         DockPanel.SetDock(localPanel, Dock.Bottom); itemPanel.Children.Add(localPanel); itemPanel.Children.Add(items);
-        Add(layout, projectPanel, 0, 0); Add(layout, new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Width = 5 }, 0, 1);
-        Add(layout, branchPanel, 0, 2); Add(layout, new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Width = 5 }, 0, 3); Add(layout, itemPanel, 0, 4);
+        var projectCard = Card(projectPanel, default);
+        var branchCard = Card(branchPanel, default);
+        var itemCard = Card(itemPanel, default);
+        Add(layout, projectCard, 0, 0); Add(layout, new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Width = 5, Background = Brushes.Transparent }, 0, 1);
+        Add(layout, branchCard, 0, 2); Add(layout, new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Width = 5, Background = Brushes.Transparent }, 0, 3); Add(layout, itemCard, 0, 4);
         root.Children.Add(layout); Content = root;
+
+        void ApplyTheme(bool dark)
+        {
+            if (Avalonia.Application.Current is { } app)
+                app.RequestedThemeVariant = dark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            var background = Brush(dark ? "#101B2A" : "#DCE5F0");
+            var surface = Brush(dark ? "#1C2A3D" : "#FFFFFF");
+            var border = Brush(dark ? "#40536D" : "#B7C7D9");
+            var foreground = Brush(dark ? "#ECF2FA" : "#172B43");
+            var secondary = Brush(dark ? "#B4C5D9" : "#49637E");
+            root.Background = background;
+            authentication.Background = Brush(dark ? "#263951" : "#F3F7FC");
+            authentication.Foreground = foreground;
+            authentication.BorderBrush = border;
+            authentication.BorderThickness = new Avalonia.Thickness(1);
+            foreach (var card in new[] { toolsCard, projectCard, branchCard, itemCard, statusBar })
+            { card.Background = surface; card.BorderBrush = border; }
+            foreach (var label in new[] { projectLabel, branchLabel, explorerLabel }) label.Foreground = foreground;
+            foreach (var label in new[] { status, currentPath, mappingOverview }) label.Foreground = secondary;
+            foreach (var list in new[] { projects, branches, items, localOnly })
+            { list.Background = Brush(dark ? "#132033" : "#EEF3F9"); list.Foreground = foreground; }
+            localPanel.Background = Brush(dark ? "#3D3220" : "#FFF4DA");
+            localPanel.BorderBrush = Brush(dark ? "#806839" : "#E7C983");
+            localOnlyLabel.Foreground = Brush(dark ? "#FFD88A" : "#704400");
+            localOnlyStatus.Foreground = Brush(dark ? "#F4E5C5" : "#59401F");
+            themeIcon.Data = Geometry.Parse(dark
+                ? "M12 2a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0V3a1 1 0 0 1 1-1M12 19a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0v-1a1 1 0 0 1 1-1M4.22 4.22a1 1 0 0 1 1.42 0l.7.7a1 1 0 0 1-1.42 1.42l-.7-.7a1 1 0 0 1 0-1.42M17.66 17.66a1 1 0 0 1 1.42 0l.7.7a1 1 0 0 1-1.42 1.42l-.7-.7a1 1 0 0 1 0-1.42M2 12a1 1 0 0 1 1-1h1a1 1 0 0 1 0 2H3a1 1 0 0 1-1-1M19 12a1 1 0 0 1 1-1h1a1 1 0 0 1 0 2h-1a1 1 0 0 1-1-1M4.22 19.78a1 1 0 0 1 0-1.42l.7-.7a1 1 0 0 1 1.42 1.42l-.7.7a1 1 0 0 1-1.42 0M17.66 6.34a1 1 0 0 1 0-1.42l.7-.7a1 1 0 0 1 1.42 1.42l-.7.7a1 1 0 0 1-1.42 0M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10"
+                : "M20.9 13.2A8.5 8.5 0 0 1 10.8 3.1a1 1 0 0 0-1.2-1.2A10.5 10.5 0 1 0 22.1 14.4a1 1 0 0 0-1.2-1.2Z");
+            var themeAction = dark ? "Ativar tema claro" : "Ativar tema escuro";
+            ToolTip.SetTip(themeButton, themeAction);
+            Avalonia.Automation.AutomationProperties.SetName(themeButton, themeAction);
+        }
+        var appearance = new AppearanceSettings();
+        var darkTheme = false;
+        try { darkTheme = appearance.LoadDarkTheme(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { status.Text = "Não foi possível ler o tema salvo; o tema claro foi aplicado."; }
+        ApplyTheme(darkTheme);
+        themeButton.Click += (_, _) =>
+        {
+            darkTheme = !darkTheme;
+            ApplyTheme(darkTheme);
+            try { appearance.SaveDarkTheme(darkTheme); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { status.Text = "Não foi possível salvar o tema; a escolha vale apenas para esta sessão."; }
+        };
         map.Click += async (_, _) =>
         {
             if (connectedCollection is not null && projects.SelectedItem is ProjectInfo project && folder is not null)
@@ -94,7 +185,10 @@ public sealed class MainWindow : Window
                 if (folder is not null) await LoadItemsAsync(folder);
             }
         };
-        ConfigureContextMenu(branches, () => (branches.SelectedItem as BranchInfo)?.Path);
+        ConfigureTypeAhead(projects, item => (item as ProjectInfo)?.Name);
+        ConfigureTypeAhead(branches, item => (item as BranchEntry)?.Branch.Path.Split('/').LastOrDefault());
+        ConfigureTypeAhead(items, item => (item as TfvcItem)?.Path.Split('/').LastOrDefault());
+        ConfigureContextMenu(branches, () => (branches.SelectedItem as BranchEntry)?.Branch.Path);
         ConfigureContextMenu(items, () => (items.SelectedItem as TfvcItem) is { IsFolder: true } item ? item.Path : null);
         ConfigureLocalContextMenu();
         authentication.SelectionChanged += (_, _) =>
@@ -119,7 +213,7 @@ public sealed class MainWindow : Window
             else currentPath.Text = "Selecione um projeto";
             await LoadBranchesAsync();
         };
-        branches.SelectionChanged += async (_, _) => { if (branches.SelectedItem is BranchInfo branch) await LoadItemsAsync(branch.Path); };
+        branches.SelectionChanged += async (_, _) => { if (!refreshingBranches && branches.SelectedItem is BranchEntry branch) await LoadItemsAsync(branch.Branch.Path); };
         items.DoubleTapped += async (_, _) => { if (items.SelectedItem is TfvcItem { IsFolder: true } item) await LoadItemsAsync(item.Path); };
         up.Click += async (_, _) =>
         {
@@ -141,6 +235,42 @@ public sealed class MainWindow : Window
             try { await activeDownload; } finally { Close(); }
         };
         Closed += (_, _) => { shutdown.Cancel(); branchRequest?.Cancel(); itemRequest?.Cancel(); client?.Dispose(); };
+    }
+
+    private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
+
+    private static Border Card(Control content, Avalonia.Thickness margin) => new()
+    {
+        Background = Brushes.White, BorderBrush = Brush("#E2E9F2"), BorderThickness = new Avalonia.Thickness(1),
+        CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(16), Margin = margin, Child = content
+    };
+
+    private static TextBlock SectionTitle(string text, IBrush foreground, bool withMargin = true) => new()
+    {
+        Text = text, Foreground = foreground, FontSize = 15, FontWeight = FontWeight.SemiBold,
+        Margin = withMargin ? new Avalonia.Thickness(0, 0, 0, 14) : default
+    };
+
+    private static void ConfigureTypeAhead(ListBox list, Func<object, string?> getName)
+    {
+        var query = "";
+        var lastInput = DateTime.MinValue;
+        list.TextInput += (_, e) =>
+        {
+            if (string.IsNullOrEmpty(e.Text) || e.Text.Any(char.IsControl)) return;
+            if ((DateTime.UtcNow - lastInput).TotalSeconds > 1.5) query = "";
+            lastInput = DateTime.UtcNow;
+            var typed = e.Text;
+            var repeated = query.Length == 1 && typed.Length == 1 && string.Equals(query, typed, StringComparison.CurrentCultureIgnoreCase);
+            query = repeated ? typed : query + typed;
+            var values = list.Items.Cast<object>().ToList();
+            var names = values.Select(value => getName(value) ?? "").ToList();
+            var start = repeated ? list.SelectedIndex + 1 : Math.Max(0, list.SelectedIndex);
+            var match = TypeAheadSearch.Find(names, query, start);
+            if (match >= 0) { list.SelectedIndex = match; list.ScrollIntoView(match); }
+            e.Handled = true;
+        };
+        list.LostFocus += (_, _) => query = "";
     }
 
     private void ConfigureContextMenu(ListBox list, Func<string?> selectedPath)
@@ -209,6 +339,7 @@ public sealed class MainWindow : Window
             var mappings = await new WorkspaceMappings().LoadAsync();
             mappingOverview.Text = mappings.Count == 0 ? "Nenhum mapeamento configurado." :
                 string.Join("\n", mappings.Select(x => $"{x.Collection}  ·  {x.ServerPath}  →  {x.LocalPath}"));
+            await RefreshBranchIndicatorsAsync();
         }
         catch (Exception ex) { mappingOverview.Text = $"Não foi possível carregar os mapeamentos: {ex.Message}"; }
     }
@@ -249,6 +380,7 @@ public sealed class MainWindow : Window
                 (serverPath, output, token) => activeClient.DownloadItemAsync(project, serverPath, version, output, token), progress, shutdown.Token, path, includeUpdates);
             status.Text = $"C{version}: {result.Downloaded} arquivo(s) obtido(s) para {mapping.LocalPath}; {result.Skipped} alteração(ões) pendente(s).";
             if (result.Pending.Count > 0 && !shutdown.IsCancellationRequested) await new PendingChangesWindow(result, mapping, activeClient, project).ShowDialog(this);
+            await RefreshBranchIndicatorsAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { status.Text = $"Download interrompido: {ex.Message}. Arquivos existentes foram preservados."; }
@@ -310,6 +442,8 @@ public sealed class MainWindow : Window
             status.Text = "Consultando projetos...";
             var list = await client.GetProjectsAsync(shutdown.Token);
             connectedCollection = uri.AbsoluteUri.TrimEnd('/');
+            connectionExpander.Header = "Conexão com o servidor · Conectado";
+            connectionExpander.IsExpanded = false;
             projectToRestore ??= previousSettings is not null && string.Equals(previousSettings.Url.TrimEnd('/'), connectedCollection, StringComparison.OrdinalIgnoreCase)
                 ? previousSettings.LastProjectId : null;
             connectedSettings = new ConnectionSettings(uri.AbsoluteUri, domain ? 1 : 0, enteredUsername, enteredSecret, projectToRestore);
@@ -321,7 +455,7 @@ public sealed class MainWindow : Window
             await SaveConnectionSettingsAsync();
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { client?.Dispose(); client = null; }
-        catch (Exception ex) { status.Text = $"Não foi possível conectar: {ex.Message}"; client?.Dispose(); client = null; }
+        catch (Exception ex) { connectionExpander.Header = "Conexão com o servidor"; connectionExpander.IsExpanded = true; status.Text = $"Não foi possível conectar: {ex.Message}"; client?.Dispose(); client = null; }
         finally { connect.IsEnabled = true; }
     }
 
@@ -358,6 +492,36 @@ public sealed class MainWindow : Window
         finally { if (ReferenceEquals(itemRequest, request)) itemRequest = null; }
     }
 
+    private async Task RefreshBranchIndicatorsAsync(CancellationToken cancellationToken = default)
+    {
+        if (connectedCollection is null || projects.SelectedItem is not ProjectInfo project) return;
+        var collection = connectedCollection;
+        var entries = branches.Items.OfType<BranchEntry>().ToList();
+        if (entries.Count == 0) return;
+        var selection = (branches.SelectedItem as BranchEntry)?.Branch.Path;
+        try
+        {
+            var mappings = (await new WorkspaceMappings().LoadAsync()).Where(x =>
+                x.Collection.TrimEnd('/').Equals(collection.TrimEnd('/'), StringComparison.OrdinalIgnoreCase) &&
+                x.Project.Equals(project.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var store = new SyncStateStore();
+            var states = new List<(WorkspaceMapping Mapping, SyncState? State)>();
+            foreach (var mapping in mappings) states.Add((mapping, await store.LoadAsync(mapping, cancellationToken)));
+            var updated = entries.Select(entry => new BranchEntry(entry.Branch,
+                states.Any(pair => BranchDownloadStatus.HasFiles(entry.Branch.Path, pair.Mapping, pair.State)))).ToList();
+            if (cancellationToken.IsCancellationRequested || !ReferenceEquals(projects.SelectedItem, project) || connectedCollection != collection) return;
+            refreshingBranches = true;
+            try
+            {
+                branches.ItemsSource = updated;
+                branches.SelectedItem = updated.FirstOrDefault(x => x.Branch.Path == selection);
+            }
+            finally { refreshingBranches = false; }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { status.Text = $"Não foi possível verificar os arquivos locais das branches: {ex.Message}"; }
+    }
+
     private async Task LoadBranchesAsync()
     {
         branchRequest?.Cancel();
@@ -370,7 +534,9 @@ public sealed class MainWindow : Window
             status.Text = $"Consultando branches de {project.Name}...";
             var list = await client.GetBranchesAsync(project, request.Token);
             if (request.IsCancellationRequested) return;
-            branches.ItemsSource = list;
+            branches.ItemsSource = list.Select(x => new BranchEntry(x, false)).ToList();
+            await RefreshBranchIndicatorsAsync(request.Token);
+            if (request.IsCancellationRequested) return;
             status.Text = $"{list.Count} branch(es) TFVC em {project.Name}.";
         }
         catch (OperationCanceledException) { }

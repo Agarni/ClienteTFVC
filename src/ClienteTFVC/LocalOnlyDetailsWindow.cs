@@ -18,6 +18,7 @@ internal sealed class LocalOnlyDetailsWindow : Window
         var files = new ListBox(); Put(grid, files, 3);
         var close = new Button { Content = "Fechar", HorizontalAlignment = HorizontalAlignment.Right }; close.Click += (_, _) => Close(); Put(grid, close, 4);
         Content = grid;
+        DialogAppearance.Apply(this, [files], [close]);
         Opened += async (_, _) =>
         {
             try

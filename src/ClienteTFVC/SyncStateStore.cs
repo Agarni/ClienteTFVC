@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace ClienteTFVC;
 
-internal sealed record PendingUpdate(string Path, string TemporaryName, string BackupName, string OldHash, string NewHash, int NewVersion);
+internal sealed record PendingUpdate(string Path, string TemporaryName, string BackupName, string OldHash, string NewHash, int NewVersion, string? TrackedHash = null);
 internal sealed record PendingDeletion(string Path, string BackupName, string OldHash);
 internal sealed record SyncState(int SchemaVersion, WorkspaceMapping Mapping, int CompletedChangeset, Dictionary<string, TrackedFile> Files, PendingUpdate? Pending = null, PendingDeletion? Deletion = null);
 

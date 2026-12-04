@@ -10,11 +10,13 @@ A API REST permite obter itens e conteúdo, mas a sincronização local será de
 
 - Solução em `src/ClienteTFVC.slnx`; projeto em `src/ClienteTFVC/` com .NET 11 e Avalonia 12.2.
 - Conexão por PAT ou `DOMÍNIO\usuário` e senha; listagem de projetos e branches TFVC registradas.
+- As listas de projetos, branches e itens permitem localizar nomes por digitação.
 - A última conexão bem-sucedida é salva no cofre do sistema. Projetos, branches e pastas podem ser consultados, com mapeamentos locais persistidos.
 - Há download de arquivos novos, verificação de alterações, barra de progresso e obtenção incremental de arquivos rastreados sem mudanças locais. O usuário validou a conexão, o download inicial e a obtenção de atualizações no servidor dele; versão exata do servidor, cobertura dos cenários e demais sistemas operacionais ainda precisam de registro.
 - Fechamento normal solicita cancelamento; atualizações de arquivos rastreados possuem registro de recuperação. Existem testes automatizados locais. Exclusões remotas de arquivos não modificados podem ser aplicadas em lote após confirmação, com uma consulta ao servidor por lote e verificação de cada arquivo local; conflitos de conteúdo podem ser resolvidos individualmente escolhendo a versão do servidor, restaurando arquivo local ausente ou confirmando a exclusão de arquivo modificado removido no servidor; há consulta opcional ao histórico para indicar renomeações diretas e inequívocas informadas pelo servidor; renomeações encadeadas ou de pastas e get completo continuam pendentes.
-- A configuração de GitHub Actions para build e testes nos três sistemas está preparada, mas ainda não foi executada; as evidências e os cenários pendentes estão em [VALIDACAO.md](VALIDACAO.md).
-- Não há comprovação completa para Windows, macOS e Linux. A interface foi reorganizada, mas temas, acessibilidade e validação visual multiplataforma ainda precisam de trabalho.
+- A documentação inclui publicação dependente do runtime; instaladores por plataforma ainda não foram preparados. A configuração de GitHub Actions para build e testes nos três sistemas está preparada, mas ainda não foi executada; as evidências e os cenários pendentes estão em [VALIDACAO.md](VALIDACAO.md).
+- Conflitos de texto UTF-8 rastreado podem ser mesclados localmente com prévia e confirmação; o fluxo ainda precisa ser validado visualmente e no servidor real.
+- Não há comprovação completa para Windows, macOS e Linux. A janela principal recebeu novo layout com cartões e alternância entre temas claro e escuro; acessibilidade e validação visual multiplataforma ainda precisam de trabalho; a escolha do tema é salva localmente.
 
 ## Decisões e premissas
 

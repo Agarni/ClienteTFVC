@@ -46,6 +46,7 @@ internal sealed class MappingsWindow : Window
         buttons.Children.Add(save); buttons.Children.Add(newMapping); buttons.Children.Add(remove); buttons.Children.Add(preview); buttons.Children.Add(downloadNew); buttons.Children.Add(update); Put(root, buttons, 3);
         var feedback = new StackPanel { Spacing = 6 }; feedback.Children.Add(downloadProgress); feedback.Children.Add(message);
         Put(root, list, 4); Put(root, feedback, 5); Content = root;
+        DialogAppearance.Apply(this, [list], [browse, save, newMapping, remove, preview, downloadNew, update]);
         browse.Click += async (_, _) =>
         {
             try
